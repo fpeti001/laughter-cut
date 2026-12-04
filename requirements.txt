@@ -1,0 +1,9 @@
+fastapi==0.151.0
+uvicorn==0.52.1
+faster-whisper==1.2.1
+onnxruntime==1.32.0
+librosa==0.11.0
+soundfile==0.14.0
+numpy==1.26.4
+httpx==0.28.1
+python-multipart

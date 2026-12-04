@@ -1,0 +1,55 @@
+<!doctype html><html lang="hu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Laughter Cut</title>
+<style>body{font-family:system-ui;margin:0;background:#111;color:#eee}header{padding:12px 16px;background:#1c1c1c}main{display:grid;grid-template-columns:1fr 340px;gap:12px;padding:12px}video{width:100%;background:#000}#tl{position:relative;height:44px;background:#222;margin-top:6px}.bar{position:absolute;top:6px;height:14px;border-radius:3px;cursor:pointer}.laugh{background:#e53e3e;top:4px}.clip{background:#3182ce99;top:24px}.card{background:#1c1c1c;padding:8px;margin:6px 0;border-radius:6px}.cur{background:#2d3748}#tr{max-height:60vh;overflow:auto}.prog{padding:20px}</style></head><body>
+<header><b>Laughter Cut</b> <input type="file" id="f" accept="video/*"> <select id="lang"><option value="hu">Hungarian</option><option value="auto">Auto-detect</option></select> <button onclick="up()">Upload & process</button> <span id="st"></span></header>
+<div id="setup" class="prog">Upload a video to start. Job id persists in URL (#job=...); refresh reconnects.</div>
+<main id="m" style="display:none">
+<section>
+<video id="v" controls></video>
+<label><input type="checkbox" id="cc" checked> captions</label> <a id="srt" href="#">SRT download</a> <button onclick="playCut()">Play first cut</button>
+<div id="tl"></div>
+<div id="clips"></div>
+</section>
+<aside><input id="q" placeholder="search transcript" oninput="renderTr()"><div id="tr"></div></aside>
+</main>
+<script>
+let JOB=(location.hash.match(/job=(\w+)/)||[])[1],D={laughs:[],transcript:[],clips:[],merged:[]},timer;
+function curJob(){return (location.hash.match(/job=(\w+)/)||[])[1]}
+window.addEventListener('hashchange',()=>{JOB=curJob();if(JOB)poll();});
+async function up(){const f=document.getElementById('f').files[0];if(!f)return alert('pick file');
+ const fd=new FormData();fd.append('f',f);const lang=document.getElementById('lang').value;
+ const r=await fetch('/api/upload?lang='+lang,{method:'POST',body:fd}).then(r=>r.json());
+ JOB=r.job;location.hash='job='+JOB;poll();}
+async function poll(){clearInterval(timer);timer=setInterval(async()=>{
+ const j=await fetch('/api/job/'+JOB).then(r=>r.json());Object.assign(D,j);
+ document.getElementById('st').textContent=`${j.stage} ${j.pct}% — ${j.msg}`;
+ if(j.transcript?.length||j.laughs?.length)show(j);if(j.stage==='done'){clearInterval(timer);show(j);}},1500);}
+async function show(j){document.getElementById('setup').style.display='none';document.getElementById('m').style.display='grid';
+ const v=document.getElementById('v');const want='/api/video/'+JOB;if(!v.dataset.job||v.dataset.job!==JOB){v.src=want;v.dataset.job=JOB;}
+ document.getElementById('srt').href='/api/srt/'+JOB;renderTl(j);renderClips(j);renderTr(j);}
+function renderTl(j){const tl=document.getElementById('tl');tl.innerHTML='';const dur=j.duration||84;const X=t=>t/dur*100;const v=document.getElementById('v');
+ (j.laughs||[]).forEach((l,i)=>{const d=document.createElement('div');d.className='bar laugh';d.title=`laugh ${l.start}-${l.end}`;d.style.left=X(l.start)+'%';d.style.width=Math.max(1,X(l.end)-X(l.start))+'%';d.onclick=()=>{v.currentTime=l.start;v.play()};tl.appendChild(d)});
+ (j.clips||j.merged||[]).forEach(c=>{const d=document.createElement('div');d.className='bar clip';d.title=c.trigger||'';d.style.left=X(c.clip_start)+'%';d.style.width=Math.max(1,X(c.clip_end)-X(c.clip_start))+'%';d.onclick=()=>{v.currentTime=c.clip_start;v.play()};tl.appendChild(d)});}
+function renderClips(j){const el=document.getElementById('clips');el.innerHTML='<h3>Proposed clips</h3>';
+ (j.clips||[]).forEach((c,i)=>{const d=document.createElement('div');d.className='card';
+ d.innerHTML=`<b>#${i+1} ${c.clip_start}s–${c.clip_end}s [${c.decision}]</b><div>${c.trigger||''}</div><div><i>${(c.evidence||[]).join('; ')}</i></div><div>${c.rationale||''}</div>
+ <button onclick="seek(${c.clip_start})">preview from setup</button> start <input id="s${i}" value="${c.clip_start}" size="6"> end <input id="e${i}" value="${c.clip_end}" size="6"> <label><input type="checkbox" id="k${i}" ${c.decision==='include'?'checked':''}> include</label>`;
+ el.appendChild(d)});
+ const b=document.createElement('button');b.textContent='Export final MP4';b.onclick=exp;el.appendChild(b);}
+function renderTr(j){j=j||D;const q=(document.getElementById('q').value||'').toLowerCase();const el=document.getElementById('tr');el.innerHTML='';
+ (j.transcript||[]).forEach(s=>{if(q&&!s.text.toLowerCase().includes(q))return;const d=document.createElement('div');d.className='card';d.dataset.t=s.start;
+ d.innerHTML=`[${s.start.toFixed(1)}] ${s.text}`;d.onclick=()=>seek(s.start);el.appendChild(d)});}
+const v=document.getElementById('v');
+v.ontimeupdate=()=>{document.querySelectorAll('#tr .card').forEach(d=>{const t=+d.dataset.t;const n=+d.nextElementSibling?.dataset.t||1e9;
+ d.classList.toggle('cur',v.currentTime>=t&&v.currentTime<n)});
+ if(document.getElementById('cc').checked){const s=(D.transcript||[]).find(s=>v.currentTime>=s.start&&v.currentTime<=s.end);v.textTracks;document.getElementById('st').title=s?.text||'';}};
+v.addEventListener('timeupdate',()=>{const s=(D.transcript||[]).find(s=>v.currentTime>=s.start&&v.currentTime<=s.end);
+ let c=document.getElementById('cap');if(!c){c=document.createElement('div');c.id='cap';c.style.cssText='position:absolute;background:#000c;padding:4px';v.parentElement.appendChild(c)}
+ c.textContent=(document.getElementById('cc').checked&&s)?s.text:'';});
+function seek(t){v.currentTime=t;v.play()}
+async function playCut(){v.src='/api/video/'+JOB+'?cut=1';v.play()}
+async function exp(){const clips=(D.clips||[]).map((c,i)=>({clip_start:+document.getElementById('s'+i).value,clip_end:+document.getElementById('e'+i).value,trigger:c.trigger})).filter((c,i)=>document.getElementById('k'+i).checked);
+ const r=await fetch('/api/export/'+JOB,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clips})}).then(r=>r.json());
+ v.src=r.url;v.play();alert('Exported: jobs/'+JOB+'/final.mp4');}
+if(JOB)poll();
+</script></body></html>
