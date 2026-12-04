@@ -154,6 +154,15 @@ def reanalyze(job):
     log(job,"done","ok",f"reanalysis: groups={len(groups)} clips={len(merged)}")
     return {"ok":True,"clips":clips,"merged":merged}
 
+@app.post("/api/start/{job}")
+def start_seeded(job, lang: str="hu"):
+    """Start processing for a job whose input.mp4 was placed directly (large files)."""
+    jd=JOBS/job
+    if not (jd/"input.mp4").exists(): raise HTTPException(404,"no input.mp4")
+    state[job]={"pct":0,"msg":"queued","stage":"queued","status":"ok","log":[],"duration":0,"clips":[],"merged":[],"lang":lang}
+    threading.Thread(target=process,args=(job,lang),daemon=True).start()
+    return {"job":job}
+
 @app.post("/api/upload")
 def upload(f: UploadFile, lang: str="hu"):
     job=uuid.uuid4().hex[:8]; jd=JOBS/job; jd.mkdir()
@@ -170,7 +179,7 @@ def jobinfo(job):
         if not jd.exists(): raise HTTPException(404)
         def ld(n,d): 
             p=jd/f"{n}.json"
-            return json.loads(p.read_text()) if p.exists() else d
+            return json.loads(p.read_text(encoding="utf-8")) if p.exists() else d
         laughs=ld("laughs",[]); clips=ld("clips",[]); cut=ld("firstcut",[])
         tr=ld("transcript",[])
         dur=P.get_duration(jd/"input.mp4") if (jd/"input.mp4").exists() else 0
@@ -179,10 +188,33 @@ def jobinfo(job):
         state[job]["_laughs"]=laughs; state[job]["_transcript"]=tr
         return {"job":job,**state[job],"laughs":laughs,"transcript":tr,"has_cut":(jd/"firstcut.mp4").exists()}
     j=state[job]; jd=JOBS/job
-    out=dict(job=job,pct=j["pct"],msg=j["msg"],stage=j["stage"],status=j["status"],duration=j["duration"],clips=j["clips"],merged=j["merged"],has_cut=(jd/"firstcut.mp4").exists(),log=j["log"][-50:])
-    if (jd/"laughs.json").exists(): out["laughs"]=json.loads((jd/"laughs.json").read_text())
-    if (jd/"transcript.json").exists(): out["transcript"]=json.loads((jd/"transcript.json").read_text())
+    out=dict(job=job,pct=j["pct"],msg=j["msg"],stage=j["stage"],status=j["status"],duration=j["duration"],clips=j["clips"],merged=j["merged"],has_cut=(jd/"firstcut.mp4").exists(),log=j["log"][-10:])
+    if (jd/"laughs.json").exists(): out["laughs"]=json.loads((jd/"laughs.json").read_text(encoding="utf-8"))
     return out
+
+@app.get("/api/transcript/{job}")
+def transcript(job, q: str="", limit: int=200):
+    """Paged transcript search (keeps /api/job payload small for long videos)."""
+    jd=JOBS/job; p=jd/"transcript.json"
+    if not p.exists(): raise HTTPException(404)
+    tr=json.loads(p.read_text(encoding="utf-8"))
+    if q: tr=[s for s in tr if q.lower() in s["text"].lower()]
+    return {"total":len(tr),"segments":tr[:limit]}
+
+@app.get("/api/summary/{job}")
+def summary(job):
+    jd=JOBS/job
+    if not jd.exists(): raise HTTPException(404)
+    def ld(n,d):
+        p=jd/f"{n}.json"
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else d
+    laughs=ld("laughs",[]); clips=ld("clips",[]); cut=ld("firstcut",[])
+    return {"job":job,"laughs":len(laughs),"groups":len(clips),
+      "decisions":{d:sum(1 for c in clips if c.get("decision")==d) for d in ("include","skip","uncertain")},
+      "merged_clips":len(cut),
+      "total_cut_s":round(sum(c["clip_end"]-c["clip_start"] for c in cut),1),
+      "has_cut":(jd/"firstcut.mp4").exists(),"has_final":(jd/"final.mp4").exists(),
+      "duration":P.get_duration(jd/"input.mp4") if (jd/"input.mp4").exists() else 0}
 
 @app.get("/api/video/{job}")
 def video(job, cut: int=0):
