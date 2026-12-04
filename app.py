@@ -153,6 +153,8 @@ def reanalyze(job):
     save(job,"firstcut",merged); build_cut(job,merged)
     log(job,"done","ok",f"reanalysis: groups={len(groups)} clips={len(merged)}")
     return {"ok":True,"clips":clips,"merged":merged}
+
+@app.post("/api/upload")
 def upload(f: UploadFile, lang: str="hu"):
     job=uuid.uuid4().hex[:8]; jd=JOBS/job; jd.mkdir()
     with open(jd/"input.mp4","wb") as o: o.write(f.file.read())
