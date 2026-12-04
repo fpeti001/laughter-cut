@@ -60,8 +60,18 @@ def process(job, lang):
                 if "_error" in res: log(job,"analysis","error",res["_error"])
             else:
                 res=D.heuristic_clip(g,segs,dur)
-            # validate
+            # validate + snap clip end to sentence boundary (end of subtitle line
+            # overlapping/following the last laugh, +0.5s) so we never cut mid-sentence
             cs=max(0,min(float(res["clip_start"]),dur-1)); ce=max(cs+2,min(float(res["clip_end"]),dur))
+            last_laugh_end=max(float(l["end"]) for l in g)
+            for s in segs:
+                if s["end"]>=last_laugh_end-1.0 and s["start"]<=ce+6.0:
+                    if s["end"]>=last_laugh_end:
+                        ce=min(dur,s["end"]+0.5); break
+            else:
+                for s in segs:
+                    if s["start"]>=last_laugh_end: ce=min(dur,s["end"]+0.5); break
+            ce=max(cs+2,ce)
             res.update(clip_start=round(cs,2),clip_end=round(ce,2),group=i,laughs=g,window=[round(ws,2),round(we,2)])
             clips.append(res); save(job,"clips",clips)
             log(job,"analysis","ok",f"group {i} decision={res['decision']} clip={cs:.1f}-{ce:.1f}")
@@ -121,9 +131,18 @@ def reanalyze(job):
         if "_error" in res:
             log(job,"analysis","error",res["_error"]); raise HTTPException(502,res["_error"])
         cs=max(0,min(float(res["clip_start"]),dur-1)); ce=max(cs+2,min(float(res["clip_end"]),dur))
+        last_laugh_end=max(float(l["end"]) for l in g)
+        for s in segs:
+            if s["end"]>=last_laugh_end-1.0 and s["start"]<=ce+6.0:
+                if s["end"]>=last_laugh_end:
+                    ce=min(dur,s["end"]+0.5); break
+        else:
+            for s in segs:
+                if s["start"]>=last_laugh_end: ce=min(dur,s["end"]+0.5); break
+        ce=max(cs+2,ce)
         res.update(clip_start=round(cs,2),clip_end=round(ce,2),group=i,laughs=g,window=[round(ws,2),round(we,2)])
         clips.append(res); save(job,"clips",clips)
-        log(job,"analysis","ok",f"group {i} decision={res['decision']} clip={cs:.1f}-{ce:.1f}")
+        log(job,"analysis","ok",f"group {i} decision={res['decision']} clip={cs:.1f}-{ce:.1f} (reanalyze)")
     inc=sorted([c for c in clips if c["decision"]=="include"],key=lambda c:c["clip_start"])
     merged=[]
     for c in inc:

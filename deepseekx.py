@@ -14,7 +14,7 @@ def analyze_group(api_key, group_idx, laughs, transcript_excerpt, frame_paths, d
 Transcript excerpt (timestamps in seconds):
 {transcript_excerpt}
 Attached frames are timestamped samples from this window.
-Tasks: identify likely trigger (setup line/action + timestamps), supporting evidence, suggested clip start/end (seconds, must capture setup + funny moment + ~2-4s reaction), decision include/skip/uncertain.
+Tasks: identify likely trigger (setup line/action + timestamps), supporting evidence, suggested clip start/end (seconds). The clip must capture the setup + funny moment, then extend past the last laugh until the end of the sentence being spoken at that point (use the transcript: end the clip at the end of the subtitle line that overlaps or immediately follows the last laugh, plus ~0.5s padding — NOT a fixed +2-4s tail). Decision include/skip/uncertain.
 Reply ONLY JSON: {{"trigger":str,"evidence":[str],"clip_start":float,"clip_end":float,"decision":"include"|"skip"|"uncertain","confidence":0-1,"rationale":str}}"""
     msgs=[{"role":"system","content":SYS},{"role":"user","content":[{"type":"text","text":prompt},*frames]}]
     try:
